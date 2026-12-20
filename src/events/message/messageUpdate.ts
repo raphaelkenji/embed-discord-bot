@@ -1,5 +1,5 @@
 import { Events, Message, PartialMessage } from 'discord.js';
-import { serializeMessage, syncReply, deleteReply } from '../../services/messageReplies';
+import { serializeMessage, syncReply } from '../../services/messageReplies';
 
 export default {
   name: Events.MessageUpdate,

@@ -2,10 +2,12 @@ import { UrlModel } from '../models';
 import { Url, CreateUrlData, UpdateUrlData } from '../types';
 import { cacheService } from '../config/cache';
 import { dbPool } from '../config/database';
-import { CACHE_KEYS } from '../utils/constants';
+import { CACHE_KEYS, DISCORD_CONSTANTS } from '../utils/constants';
 import { environment } from '../config/environment';
 import { runRegexReplacements } from '../utils/regexWorker';
-import { sanitizeRegexPattern } from '../utils/helpers';
+import { HTTP_URL_PATTERN, sanitizeRegexPattern } from '../utils/helpers';
+
+const httpUrls = new RegExp(HTTP_URL_PATTERN, 'gi');
 
 export class UrlService {
   private urlModel: UrlModel;
@@ -92,7 +94,10 @@ export class UrlService {
   }
 
   async replacementLinks(content: string, platforms: Url[]): Promise<string> {
-    const links = (content.match(/https?:\/\/[^\s<>"'`\u201c\u201d\u2018\u2019]+/gi) ?? []).map(raw => {
+    const links = content.match(httpUrls);
+    if (!links?.length || !platforms.length) return '';
+
+    const normalizedLinks = new Set(links.map(raw => {
       let link = raw.replace(/[.,!?;:]+$/, '');
       const pairs = [['(', ')'], ['[', ']'], ['{', '}']];
       let trimmed = true;
@@ -106,18 +111,20 @@ export class UrlService {
         }
       }
       return link.replace(/^https?:\/\/[^/?#]+/i, authority => authority.toLowerCase());
-    });
-    const results = await runRegexReplacements(links, platforms.map(platform => ({
+    }));
+    const results = await runRegexReplacements([...normalizedLinks], platforms.map(platform => ({
       regex: sanitizeRegexPattern(platform.regex), replacement_url: platform.replacement_url,
     })), environment.REGEX_TIMEOUT_MS);
-    const replacements: string[] = [];
+    const replacements = new Set<string>();
+    let length = 0;
     for (const result of results) {
-      if (result && /^https?:\/\/[^\s<>]+$/i.test(result) && !replacements.includes(result) &&
-          [...replacements, result].join('\n').length <= 2000) {
-        replacements.push(result);
-      }
+      if (!result || replacements.has(result) || !/^https?:\/\/[^\s<>]+$/i.test(result)) continue;
+      const nextLength = length + result.length + (replacements.size ? 1 : 0);
+      if (nextLength > DISCORD_CONSTANTS.MAX_MESSAGE_LENGTH) continue;
+      replacements.add(result);
+      length = nextLength;
     }
-    return replacements.join('\n');
+    return [...replacements].join('\n');
   }
 
   async processUrlReplacement(content: string, platform: Url): Promise<string | null> {

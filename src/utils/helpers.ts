@@ -1,5 +1,7 @@
 import { DISCORD_CONSTANTS } from "./constants";
 
+export const HTTP_URL_PATTERN = /https?:\/\/[^\s<>"'`\u201c\u201d\u2018\u2019]+/i;
+
 export function truncateText(text: string, maxLength: number): string {
   if (text.length <= maxLength) {
     return text;
