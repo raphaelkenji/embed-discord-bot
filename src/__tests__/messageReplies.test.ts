@@ -1,12 +1,13 @@
 import { syncReply, deleteReply, serializeMessage } from '../services/messageReplies';
 import { UrlService, UserService } from '../services';
+import messageCreate from '../events/message/messageCreate';
 
 jest.mock('../services', () => ({ UrlService: jest.fn(), UserService: jest.fn() }));
 
 const urls = { getCachedReply: jest.fn(), getPlatforms: jest.fn(), replacementLinks: jest.fn(), cacheReply: jest.fn(), removeCachedReply: jest.fn() };
 const users = { findById: jest.fn() };
 const reply = { id: 'reply', edit: jest.fn(), delete: jest.fn() };
-const message = { id: 'original', guildId: 'guild', channelId: 'channel', partial: false, author: { id: 'user', bot: false }, content: 'link', channel: { messages: { fetch: jest.fn() } }, reply: jest.fn(), inGuild: () => false };
+const message = { id: 'original', guildId: 'guild', channelId: 'channel', partial: false, author: { id: 'user', bot: false }, content: 'https://example.com/a', channel: { messages: { fetch: jest.fn() } }, reply: jest.fn(), inGuild: () => false };
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -26,6 +27,12 @@ it('creates and persists a reply when a link is added', async () => {
   expect(urls.cacheReply).toHaveBeenCalledWith('original', 'reply', 'channel');
 });
 
+it('skips database access for new messages without links', async () => {
+  await messageCreate.execute({ ...message, content: 'No link here' } as any);
+  expect(UrlService).not.toHaveBeenCalled();
+  expect(UserService).not.toHaveBeenCalled();
+});
+
 it('updates an existing reply loaded from persistence', async () => {
   urls.getCachedReply.mockResolvedValue('reply');
   await syncReply(message as any);
@@ -35,8 +42,9 @@ it('updates an existing reply loaded from persistence', async () => {
 
 it('removes the reply when an edit removes the link', async () => {
   urls.getCachedReply.mockResolvedValue('reply');
-  urls.replacementLinks.mockReturnValue('');
-  await syncReply(message as any);
+  await syncReply({ ...message, content: 'No link here' } as any);
+  expect(users.findById).not.toHaveBeenCalled();
+  expect(urls.replacementLinks).not.toHaveBeenCalled();
   expect(reply.delete).toHaveBeenCalled();
   expect(urls.removeCachedReply).toHaveBeenCalledWith('original');
 });

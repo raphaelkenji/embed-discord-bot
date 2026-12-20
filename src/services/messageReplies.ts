@@ -1,6 +1,7 @@
 import { Message, PartialMessage } from 'discord.js';
 import { UrlService, UserService } from './index';
 import { logger } from '../utils';
+import { HTTP_URL_PATTERN } from '../utils/helpers';
 
 const pending = new Map<string, Promise<void>>();
 
@@ -22,8 +23,13 @@ export async function syncReply(input: Message | PartialMessage): Promise<void> 
   const message = input.partial ? await input.fetch() : input;
   if (message.author.bot) return;
   const urls = new UrlService();
-  const user = await new UserService().findById(message.author.id);
-  const content = user.activated ? await urls.replacementLinks(message.content, await urls.getPlatforms()) : '';
+  let content = '';
+  if (HTTP_URL_PATTERN.test(message.content)) {
+    const user = await new UserService().findById(message.author.id);
+    if (user.activated) {
+      content = await urls.replacementLinks(message.content, await urls.getPlatforms());
+    }
+  }
   const replyId = await urls.getCachedReply(message.id);
   let reply: Message | undefined;
   if (replyId) {
